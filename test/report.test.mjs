@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
+
 import { readSessions } from '../dist/sessions.js';
 import { makeReport, weekStart } from '../dist/report.js';
 
@@ -69,10 +71,69 @@ test('CLI prints valid JSON with the expected totals', () => {
   assert.equal(JSON.parse(output).minutes, 270);
 });
 
+test('CLI prints a readable summary with the selected weekly goal by default', () => {
+  const output = execFileSync(process.execPath, [
+    'dist/cli.js', 'examples/sessions.csv', '--course', 'TFSD', '--weekly-goal', '150'
+  ], { encoding: 'utf8' });
+  assert.match(output, /^Sessions: 4$/m);
+  assert.match(output, /^Total study time: 270 minutes$/m);
+  assert.match(output, /^  TFSD: 270 minutes in 4 session\(s\)$/m);
+  assert.match(output, /^  2026-10-19: 105 minutes, 45 minutes below goal$/m);
+  assert.match(output, /^  2026-10-26: 165 minutes, 0 minutes below goal$/m);
+});
+
+test('CLI explains when no study session matches the supplied filters', () => {
+  const output = execFileSync(process.execPath, [
+    'dist/cli.js', 'examples/sessions.csv', '--from', '2026-11-01'
+  ], { encoding: 'utf8' });
+  assert.match(output, /^Sessions: 0$/m);
+  assert.match(output, /^No sessions match the selected filters\.$/m);
+});
+
 test('CLI exits with an error for a missing file or bad option', () => {
   for (const args of [['missing.csv'], ['examples/sessions.csv', '--weekly-goal', '0'], ['examples/sessions.csv', '--invalid']]) {
     const result = spawnSync(process.execPath, ['dist/cli.js', ...args], { encoding: 'utf8' });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /error/i);
+  }
+});
+
+test('CLI logs progress and keeps stdout parseable as JSON', () => {
+  const result = spawnSync(process.execPath, [
+    'dist/cli.js', 'examples/sessions.csv', '--course', 'TFSD', '--json', '--log-level', 'trace'
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).minutes, 270);
+  assert.match(result.stderr, /\[TRACE\] Read \d+ bytes/);
+  assert.match(result.stderr, /\[DEBUG\] Validated 8 CSV records/);
+  assert.match(result.stderr, /\[INFO\] Wrote a report for 4 sessions and 270 study minutes/);
+});
+
+test('CLI warns when given an empty selection and reports invalid input as an error', () => {
+  const empty = spawnSync(process.execPath, [
+    'dist/cli.js', 'examples/sessions.csv', '--course', 'Unknown', '--json', '--log-level', 'warn'
+  ], { encoding: 'utf8' });
+  assert.equal(empty.status, 0);
+  assert.equal(JSON.parse(empty.stdout).sessions, 0);
+  assert.match(empty.stderr, /\[WARN\] No sessions match/);
+  assert.doesNotMatch(empty.stderr, /\[(?:TRACE|DEBUG|INFO)\]/);
+  const missing = spawnSync(process.execPath, [
+    'dist/cli.js', 'missing.csv', '--log-level', 'error'
+  ], { encoding: 'utf8' });
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.match(missing.stderr, /\[ERROR\] Input rejected: .*ENOENT/);
+});
+
+test('CLI logs a fatal error when stdout cannot be written', () => {
+  const stdout = openSync('examples/sessions.csv', 'r');
+  try {
+    const result = spawnSync(process.execPath, [
+      'dist/cli.js', 'examples/sessions.csv', '--log-level', 'fatal'
+    ], { encoding: 'utf8', stdio: ['ignore', stdout, 'pipe'] });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /\[FATAL\] Report aborted: .*EBADF/);
+  } finally {
+    closeSync(stdout);
   }
 });
