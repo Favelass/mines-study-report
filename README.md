@@ -1,127 +1,50 @@
 # Mines Study Report
 
-I made a small command-line tool to analyse study sessions. The input is a CSV file. The tool checks the values, calculates totals by course and by week, and compares the weekly time with a target. It can print a text report or JSON.
+Summarise study sessions from a CSV file. The CLI validates the input, groups time by course and by week, and compares weekly totals with your goal. It prints readable text or JSON.
 
-## Requirements
+## Install and run
 
-Use Node.js 24 and npm 11. The build was checked with Node.js 24.22.1 and npm 11.6.2. No API key or external service is needed to run the program. The example data is invented.
-
-On macOS with Homebrew, Node.js 24 can be installed with:
+Use Node.js 24 and npm 11. No account or API key is required.
 
 ```bash
-brew install node@24
-export PATH="$(brew --prefix node@24)/bin:$PATH"
-node --version
-npm --version
-```
-
-If npm is not version 11, install the version used for this project:
-
-```bash
-npm install --global npm@11.6.2
-```
-
-The PATH command applies to the current terminal session. On other systems, install Node.js 24 using the official Node.js instructions, then check the npm version before starting.
-
-## Install, build and run
-
-```bash
-git clone https://github.com/Favelass/mines-study-report.git
+git clone --branch lecture-5 https://github.com/Favelass/mines-study-report.git
 cd mines-study-report
-npm ci --ignore-scripts
+npm ci
 npm run build
-npm start -- examples/sessions.csv
+node dist/cli.js examples/sessions.csv --course TFSD --weekly-goal 150
 ```
 
-`npm ci` installs the versions in `package-lock.json`. `npm run build` removes the previous output and compiles TypeScript to JavaScript with `tsc`. The generated files go into `dist/`.
+The example reports four TFSD sessions and 270 minutes. Weeks begin on Monday in UTC, and date filters include both endpoints. Required CSV columns are `date`, `course`, `minutes` and `focus`. The optional `notes` column accepts quoted text. Duration must be an integer between 1 and 1440 minutes, and focus must be an integer from 1 to 5.
 
-Examples:
+Use `node dist/cli.js --help` to see all flags. Add `--json` to write JSON to stdout and `--log-level info` to show progress on stderr. Logging is disabled by default and accepts `trace`, `debug`, `info`, `warn`, `error`, `fatal` and `off`. Input failures still produce diagnostics and an exit status of 1.
+
+Follow the [first-report tutorial](docs/tutorials/tutorial.md) to create a CSV, set a weekly goal and export JSON. See the [API reference](docs/reference.md) for the TypeScript report module.
+
+## Verify and contribute
+
+Install the dependencies once with `npm ci` and run the checks from the project root.
 
 ```bash
-npm start -- examples/sessions.csv --course TFSD
-npm start -- examples/sessions.csv --from 2026-10-26 --until 2026-10-29
-npm start -- examples/sessions.csv --weekly-goal 300 --json
-npm start -- --help
-```
-
-For a JSON file without npm's command banner, run the compiled CLI directly:
-
-```bash
-node dist/cli.js examples/sessions.csv --json > report.json
-```
-
-## Input format
-
-The required headers are `date,course,minutes,focus`. The `notes` header is optional. Columns can be reordered. Duplicate and unknown headers are rejected.
-
-```csv
-date,course,minutes,focus,notes
-2026-10-26,TFSD,60,4,Build tools
-2026-10-27,Mathematics,45,3,Exercises
-```
-
-Dates must be real dates in `YYYY-MM-DD` format. Duration is an integer from 1 to 1440 minutes. Focus is an integer from 1 to 5. CSV quoting, Windows line endings and a UTF-8 BOM are supported. Invalid input gives an error and a nonzero exit code.
-
-Weeks start on Monday in UTC. Only weeks containing selected sessions are shown. Date filters include both boundaries. The weekly target applies to the selected sessions, even when a filter selects only part of a week. The focus average is weighted by duration: a 90-minute session has three times the weight of a 30-minute session. Session rows are counted separately, including identical rows.
-
-## Tests
-
-```bash
+npm run lint
 npm test
+npm run test:coverage
+npm run docs
 ```
 
-This rebuilds the project and runs the Node.js test runner. The tests check CSV quoting, invalid headers, leap years, durations, weighted averages, filters, weekly grouping and command-line errors. No extra test framework is needed.
+`npm run lint` runs TypeScript with [`tsconfig.check.json`](tsconfig.check.json) in `noEmit` mode. The checks include unused symbols, missing return paths, unreachable statements and switch fall-through. They run without producing build output.
 
-## Dependency management
-
-The runtime dependencies are `csv-parse` for CSV parsing, `zod` for validation and `commander` for command-line options. TypeScript and the Node.js type definitions are development dependencies. Exact direct versions are saved in `package.json`; the full resolved graph and integrity hashes are saved in `package-lock.json`.
+Enable the versioned pre-commit hook from the project root.
 
 ```bash
-npm ls --all
-npm audit
-npm sbom --sbom-format cyclonedx > sbom.cdx.json
+git config --local core.hooksPath .githooks
 ```
 
-An audit checks published vulnerability advisories. A clean result is useful, but does not prove the code has no security problems.
+Git runs the executable [pre-commit hook](.githooks/pre-commit) before recording a commit. The hook runs the same TypeScript check as `npm run lint` and stops the commit if the analysis fails. Before opening a pull request, run the tests and regenerate the reference if public API comments changed.
 
-## Version and package
+## Package and support
 
-The version is stored in `package.json` and read by the CLI at runtime. To demonstrate a version change without creating a Git tag:
+Run `npm pack` to compile and create an installable archive. See [Releases](https://github.com/Favelass/mines-study-report/releases) for tagged source archives and [Issues](https://github.com/Favelass/mines-study-report/issues) to report a reproducible problem or suggest a change.
 
-```bash
-npm version patch --no-git-tag-version
-npm start -- --version
-```
+## License
 
-This updates both the manifest and the lockfile. Do this in a disposable copy if you want to keep version 1.0.0.
-
-To build a distributable package:
-
-```bash
-npm pack
-```
-
-The `prepack` task compiles the source first. The archive contains compiled JavaScript, type declarations, source maps, the example data, this README, the licence and `package.json`. Tests and local dependencies are excluded. Nothing is published to the npm registry by `npm pack`.
-
-To test the package in a separate empty directory, replace the archive path with your own path:
-
-```bash
-npm init -y
-npm install /absolute/path/mines-study-report-1.0.0.tgz
-npx --no-install study-report --help
-```
-
-## Project structure
-
-- `src/sessions.ts`: CSV parsing and input validation.
-- `src/report.ts`: filters, calculations and text output.
-- `src/cli.ts`: command-line interface.
-- `test/report.test.mjs`: automated tests against the compiled code.
-- `tsconfig.json`: strict TypeScript configuration and output settings.
-- `package.json`: project metadata, dependencies, scripts and package contents.
-
-The project is intentionally small, but it handles real input validation, several report options and packaging. It can later be extended with linting and generated API documentation for course 5.
-
-## Licence
-
-MIT.
+Frédéric Dardinier · [MIT](LICENSE). The license permits reuse, modification and redistribution while retaining the copyright and license notices.
