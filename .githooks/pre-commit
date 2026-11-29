@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+
+exec node node_modules/typescript/bin/tsc -p tsconfig.check.json
